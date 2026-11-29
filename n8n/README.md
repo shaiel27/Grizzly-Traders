@@ -1,6 +1,6 @@
 # Flujos de n8n
 
-`cms-editorial.json` es el flujo "CMS Editorial" (webhook del modo Asistido del CMS: análisis, portada, inserción y traducción; id `LsHnIJHOeA3iHrEG`). Recibe `titular`, `cuerpo` e `imagenes` (ver `docs/cms-imagenes.md`).
+`cms-editorial.json` es el flujo "CMS Editorial" (webhook del modo Asistido del CMS: análisis, portada, inserción y traducción; id `LsHnIJHOeA3iHrEG`). La portada sale de Higgsfield, como en el pipeline y en «Completar», con OpenAI en calidad baja solo como respaldo (misma credencial `Higgsfield API`). Recibe `titular`, `cuerpo` e `imagenes` (ver `docs/cms-imagenes.md`).
 
 `cms-completar.json` es el flujo "CMS Completar articulo" (id `cmsCompletar0001`, webhook `cms-completar`): dado el id de un artículo, genera solo lo que le falta (portada, categoría, traducción). Lo llama el sitio al publicar un artículo manual. Ver `docs/cms-completar.md`.
 
