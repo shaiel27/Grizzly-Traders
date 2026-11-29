@@ -60,11 +60,11 @@ type Stage = 'analisis' | 'imagen' | 'storage' | 'insercion' | 'traduccion'
 type ProgressStage = 'redaccion' | 'portada' | 'guardado' | 'traduccion'
 const PROGRESS_STAGES: readonly { key: ProgressStage; fromMs: number }[] = [
   { key: 'redaccion', fromMs: 0 },
-  { key: 'portada', fromMs: 20_000 },
-  { key: 'guardado', fromMs: 50_000 },
-  { key: 'traduccion', fromMs: 60_000 },
+  { key: 'portada', fromMs: 60_000 },
+  { key: 'guardado', fromMs: 100_000 },
+  { key: 'traduccion', fromMs: 105_000 },
 ]
-const ASSIST_SLOW_MS = 95_000
+const ASSIST_SLOW_MS = 200_000
 
 function progressIndex(elapsedMs: number): number {
   let index = 0
@@ -76,7 +76,39 @@ function progressIndex(elapsedMs: number): number {
 
 // Same cut-off the server applies to the webhook (app/api/posts/asistir). What the panel promises
 // on screen is the real server limit, not a guess at how long generation usually takes.
-const ASSIST_MAX_MS = 150_000
+const ASSIST_MAX_MS = 480_000
+const ASSIST_POLL_MS = 4_000
+// Consultas seguidas que pueden fallar (red caida) antes de dar por perdido el seguimiento
+const ASSIST_POLL_MAX_FAILS = 8
+
+// La generacion corre en segundo plano en el servidor: aqui se consulta su estado hasta que termina.
+// Devuelve el mismo JSON que antes devolvia la llamada unica ({ success, data | code, error, etapa }).
+async function waitForAssistant(jobId: string): Promise<Record<string, unknown> | null> {
+  const startedAt = Date.now()
+  let fails = 0
+  while (Date.now() - startedAt < ASSIST_MAX_MS + 30_000) {
+    await new Promise((resolve) => window.setTimeout(resolve, ASSIST_POLL_MS))
+    try {
+      const res = await fetch(`/api/posts/asistir?job=${encodeURIComponent(jobId)}`, { cache: 'no-store' })
+      if (res.status === 401 || res.status === 403) {
+        window.location.assign('/login')
+        return null
+      }
+      const body = await res.json().catch(() => null)
+      if (res.status === 404 && body?.code === 'trabajo_desconocido') return body
+      if (body?.success && body.estado === 'listo') return (body.resultado?.body as Record<string, unknown>) ?? null
+      if (body?.success && body.estado === 'en_curso') {
+        fails = 0
+        continue
+      }
+      fails += 1
+    } catch {
+      fails += 1
+    }
+    if (fails >= ASSIST_POLL_MAX_FAILS) return { success: false, code: 'trabajo_desconocido' }
+  }
+  return { success: false, code: 'timeout' }
+}
 const BODY_MIN_CHARS = 200
 const EMPTY_BRIEF = { titular: '', cuerpo: '', destacar: false }
 
@@ -614,7 +646,9 @@ export function CMSPanel({ initialCategories, initialTags, initialAssets, initia
         window.location.assign('/login')
         return
       }
-      const data = await res.json().catch(() => null)
+      let data = await res.json().catch(() => null)
+      // El servidor acepta la generacion (202) y la hace en segundo plano: se espera su resultado consultando
+      if (res.status === 202 && data?.job_id) data = await waitForAssistant(String(data.job_id))
 
       if (!data?.success) {
         // Failures this panel knows by code get translated copy. A failure reported by the pipeline
@@ -626,6 +660,7 @@ export function CMSPanel({ initialCategories, initialTags, initialAssets, initia
           webhook_caido: assistDict.errorUnreachable,
           webhook_inactivo: assistDict.errorInactive,
           respuesta_invalida: assistDict.errorOffContract,
+          trabajo_desconocido: assistDict.errorLostTrack,
         }
         setAssist({
           phase: 'error',
