@@ -331,7 +331,7 @@
         },
         "prompt": "=Editorial photography evoking vintage newsprint and offset printing, for a financial news portal cover. The whole image is printed in a rich duotone of charcoal black and warm grey, with a visible halftone dot pattern, coarse paper fibre and grain clearly visible in raking light, and slight ink misregistration. Deep shadow, high contrast, tactile analogue imperfection, dust and fibre detail. Subject: {{ $('Resolver slug').first().json.prompt_imagen }}. No printed words, no headlines, no columns of type. Absolutely no text, no letters, no numbers, no typography, no logos, no real human faces, no flags, no maps.",
         "options": {
-          "quality": "high",
+          "quality": "low",
           "size": "1536x1024"
         }
       },
@@ -340,7 +340,8 @@
           "id": "MCllGOOMXeswQUEW",
           "name": "OpenAI account 2"
         }
-      }
+      },
+      "notes": "Respaldo de la portada: solo se usa si Higgsfield falla. Calidad baja."
     },
     {
       "id": "edc111d5-24c4-46c9-bd7d-9beb9de207c6",
@@ -832,6 +833,192 @@
       "parameters": {
         "jsCode": "// P2 (guia de cumplimiento) -- checklist editorial mecanico antes de insertar. Si algo falla,\n// esta linea lanza un Error: la ejecucion de n8n queda marcada como fallida, SIN insertar el\n// post, visible en el historial de ejecuciones para revision humana. No inventa un estado\n// 'pendiente_revision' nuevo en la tabla posts -- usa el mecanismo de error que n8n ya tiene.\n\nconst datos = $('Resolver slug').first().json;\nconst errores = [];\n\nconst textoPlano = (datos.content_html || '').replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim();\n\nif (!datos.title || !datos.title.trim()) {\n  errores.push('Falta el titulo.');\n}\nif (!textoPlano) {\n  errores.push('Falta el contenido.');\n}\n\nconst senales = [\n  /comprar\\s+ahora/i, /vender\\s+ahora/i, /se[nñ]al\\s+de\\s+(compra|venta)/i,\n  /zona\\s+de\\s+entrada/i, /take[\\s-]?profit/i, /stop[\\s-]?loss/i,\n  /precio\\s+objetivo/i, /target\\s+price/i, /\\brecomendamos\\b/i,\n  /\\bdebes?\\s+(comprar|vender)\\b/i, /\\b(buy|sell)\\s+now\\b/i\n];\nconst textoCompleto = (datos.title || '') + ' ' + textoPlano;\nfor (const patron of senales) {\n  if (patron.test(textoCompleto)) {\n    errores.push('Lenguaje de senal/recomendacion de inversion detectado.');\n    break;\n  }\n}\n\nif (errores.length > 0) {\n  throw new Error('Checklist editorial P2 (auditoria legal) fallo: ' + errores.join(' | '));\n}\n\nreturn $input.all();"
       }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.higgsfield.ai/higgsfield-ai/soul/v2/standard",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $execution.id + '-' + $('Resolver slug').first().json.slug }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ prompt: \"Grainy black-and-white duotone photograph, charcoal and warm grey, halftone texture, dramatic shadows. One continuous scene fills the whole frame. \" + $('Resolver slug').first().json.prompt_imagen + \". Plain surfaces everywhere, no signs, no labels, no screens, no lettering. People are seen from behind or in silhouette. The lower-left corner falls into dark shadow.\", resolution: '1080p', aspect_ratio: '3:2', enhance_prompt: false, batch_size: 1 }) }}"
+      },
+      "id": "b0683826-c7cc-4675-9f87-80c018771eed",
+      "name": "Higgsfield - Enviar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        860,
+        560
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "higgsfieldCred0001",
+          "name": "Higgsfield API"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "notes": "Portada del modo Asistido con Higgsfield (≈ 0,006 $). Si algo falla, sale con el respaldo de OpenAI en calidad baja."
+    },
+    {
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 12,
+        "unit": "seconds"
+      },
+      "id": "60c0225f-cf3c-45e6-b743-c872f36154ab",
+      "name": "Higgsfield - Esperar",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1080,
+        560
+      ],
+      "webhookId": "f2a1b2c3-d4e5-4f60-9a7b-1c2d3e4f5a12"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Higgsfield - Enviar').first().json.status_url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "id": "05f21918-7703-4427-bde6-0c7cf7ca6166",
+      "name": "Higgsfield - Estado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1300,
+        560
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "higgsfieldCred0001",
+          "name": "Higgsfield API"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Decide qué hacer con la respuesta de Higgsfield: listo, seguir esperando o pasar al respaldo (OpenAI).\n// El contador de intentos se guarda por solicitud (no por nodo) para que no se acumule entre las notas de una misma vuelta.\nconst j = $json;\nconst id = $('Higgsfield - Enviar').first().json.request_id || 'sin-id';\nconst sd = $getWorkflowStaticData('global');\nsd.hf = sd.hf || {};\nif (Object.keys(sd.hf).length > 50) sd.hf = {};\nsd.hf[id] = (sd.hf[id] || 0) + 1;\nconst intentos = sd.hf[id];\nconst url = j.images && j.images[0] && j.images[0].url;\nlet decision = 'esperar';\nif (j.status === 'completed' && url) decision = 'listo';\nelse if (['failed', 'nsfw', 'canceled', 'completed'].includes(j.status)) decision = 'fallo';\nelse if (intentos >= 14) decision = 'fallo'; // ~14 consultas x 12 s: unos 3 minutos\nif (decision !== 'esperar') delete sd.hf[id];\nreturn { json: { decision, status: j.status, url: decision === 'listo' ? url : null, intentos } };"
+      },
+      "id": "a7d17ecb-0895-4d75-af4b-ab586301574a",
+      "name": "Higgsfield - Evaluar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1520,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "r1",
+                    "leftValue": "={{ $json.decision }}",
+                    "rightValue": "listo",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "listo"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "r2",
+                    "leftValue": "={{ $json.decision }}",
+                    "rightValue": "esperar",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "esperar"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "fallo"
+        }
+      },
+      "id": "60294793-72c0-4e1b-8cc6-f894ee2f6afd",
+      "name": "Higgsfield - Resultado",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1740,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.url }}",
+        "authentication": "none",
+        "options": {
+          "timeout": 60000,
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      },
+      "id": "85af5974-38cd-4581-9c51-a96333dfb026",
+      "name": "Higgsfield - Descargar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1960,
+        440
+      ],
+      "onError": "continueErrorOutput"
     }
   ],
   "connections": {
@@ -980,7 +1167,7 @@
       "main": [
         [
           {
-            "node": "OpenAI · Imagen",
+            "node": "Higgsfield - Enviar",
             "type": "main",
             "index": 0
           }
@@ -1274,6 +1461,107 @@
         [
           {
             "node": "Insertar post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Higgsfield - Enviar": {
+      "main": [
+        [
+          {
+            "node": "Higgsfield - Esperar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "OpenAI · Imagen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Higgsfield - Esperar": {
+      "main": [
+        [
+          {
+            "node": "Higgsfield - Estado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Higgsfield - Estado": {
+      "main": [
+        [
+          {
+            "node": "Higgsfield - Evaluar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "OpenAI · Imagen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Higgsfield - Evaluar": {
+      "main": [
+        [
+          {
+            "node": "Higgsfield - Resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Higgsfield - Resultado": {
+      "main": [
+        [
+          {
+            "node": "Higgsfield - Descargar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Higgsfield - Esperar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "OpenAI · Imagen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Higgsfield - Descargar": {
+      "main": [
+        [
+          {
+            "node": "Optimizar imagen",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "OpenAI · Imagen",
             "type": "main",
             "index": 0
           }
