@@ -79,6 +79,9 @@ El 12-nov Firecrawl empezó a responder `402 Payment required` (cuenta sin saldo
 - **Cuenta sin saldo (402).** `Evaluar Firecrawl` lo detecta una vez y el resto de la vuelta salta Firecrawl (no gasta 3 reintentos por nota). Si aun así no hay texto suficiente, el error lleva `[infra]` y `Registrar fallo` **libera la reserva** (`Liberar reserva`, solo borradores `pendiente-` de origen rss) en vez de marcar la nota en `pipeline_vistos`, así no gasta uno de sus dos intentos y se reintenta cuando Firecrawl vuelva.
 - El estado de la vuelta (contador, hora de inicio, «sin saldo») vive en los datos estáticos del flujo (`$getWorkflowStaticData('global')`) y se reinicia al empezar cada ejecución.
 
+## Avisos de despachos de abogados
+Los cables (GlobeNewswire y PR Newswire) traen anuncios de bufetes que buscan clientes para demandas colectivas. `Priorizar y limitar` los descarta antes de leer la página (expresión `CAPTACION`): no gastan lectura, GPT ni portada. Solo se aplica a los cables; una noticia de un medio u organismo sobre una demanda sí se publica. Es más estricta que la marca de aviso para X, porque aquí un falso positivo pierde la noticia.
+
 ## Cómo funciona la selección (cambio de nov-2026)
 Antes se tomaban las 3 notas más recientes por fecha: Investing.com, que publica ~10 por hora, se quedaba con casi todo (295 de 296 notas en 24 h; las oficiales casi no entraban). Ahora cada vuelta (cada 45 min) elige **3 notas repartidas entre fuentes**: primero la fuente que **menos ha publicado en las últimas 24 h** (a igualdad, la que tiene la nota más reciente), una nota por fuente; si sobran plazas, se completan con las más recientes. Las fuentes oficiales tienen ventana de 7 días; Investing.com, de 24 h.
 
