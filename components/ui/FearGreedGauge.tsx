@@ -69,9 +69,39 @@ export function FearGreedGauge({ kind = 'crypto', compact = false }: { kind?: Fe
   const needleX = 60 - 42 * Math.cos(angle)
   const needleY = 60 - 42 * Math.sin(angle)
 
+  // Portada: la misma lectura como regla horizontal de 0 a 100, a juego con la de los puntos pivote
+  if (compact) {
+    return (
+      <section aria-label={heading}>
+        <div className="flex items-baseline gap-3" role={value === null ? 'status' : undefined}>
+          <h4 className="text-[13px] text-ink-muted">{heading}</h4>
+          {value === null ? (
+            <span className="sr-only">{dict.loadingLabel}</span>
+          ) : (
+            <p className="ml-auto flex items-baseline gap-2.5">
+              <span className="text-[13px] font-medium" style={{ color: zone?.color }}>{zone?.label}</span>
+              <span className="text-[32px] font-semibold leading-none tabular-nums text-ink">{value}</span>
+            </p>
+          )}
+        </div>
+        <div
+          className={clsx('relative mt-3 flex gap-0.5', value === null && 'animate-pulse motion-reduce:animate-none')}
+          role="img"
+          aria-label={value === null ? dict.gaugeAriaLoading : t(dict.gaugeAriaValue, { value })}
+        >
+          {ZONES.map((z, i) => (
+            <span key={z.label} className="h-1.5 rounded-full" style={{ flexGrow: z.max - (ZONES[i - 1]?.max ?? 0), background: z === zone ? z.color : 'var(--hairline)' }} />
+          ))}
+          {value !== null && <span aria-hidden="true" className="absolute -top-1.5 h-[18px] w-0.5 -translate-x-1/2 rounded-full bg-ink" style={{ left: `${value}%` }} />}
+        </div>
+        {kind === 'stocks' && <p className="mt-3 text-[12px] text-ink-subtle">{scaleNote}</p>}
+      </section>
+    )
+  }
+
   return (
     <section aria-label={heading}>
-      <h3 className={clsx('text-[13px] font-semibold text-ink', compact ? 'mb-2' : 'mb-3')}>{heading}</h3>
+      <h3 className="mb-3 text-[13px] font-semibold text-ink">{heading}</h3>
       <div className="flex items-center gap-4" role={value === null ? 'status' : undefined} aria-live={value === null ? 'polite' : undefined}>
         <svg
           viewBox="0 0 120 70"
@@ -112,7 +142,7 @@ export function FearGreedGauge({ kind = 'crypto', compact = false }: { kind?: Fe
           )}
         </div>
       </div>
-      {!compact && components.length > 0 && (
+      {components.length > 0 && (
         <dl className="mt-3 grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-[12px]" aria-label={dict.componentsTitle}>
           {components.map((component) => (
             <div key={component.key} className="contents">
@@ -122,7 +152,7 @@ export function FearGreedGauge({ kind = 'crypto', compact = false }: { kind?: Fe
           ))}
         </dl>
       )}
-      {(!compact || kind === 'stocks') && <p className="mt-2 text-[12px] text-ink-subtle">{scaleNote}</p>}
+      <p className="mt-2 text-[12px] text-ink-subtle">{scaleNote}</p>
     </section>
   )
 }

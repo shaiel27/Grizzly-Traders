@@ -9,19 +9,16 @@ import {
   getPublishedPosts,
   getFeaturedPosts,
   getPostsByCategory,
-  getPostCount,
-  getAssetCount,
 } from '@/lib/api'
 import { getRouteLocale } from '@/lib/i18n/route-locale'
 import { getDictionary, t } from '@/lib/i18n/get-dictionary'
-import { getCachedPrices, type PriceData } from '@/lib/prices'
 import { getTickerSnapshot } from '@/lib/ticker'
 import { getPivotQuotes } from '@/lib/pivot-data'
 import { calculatePivots } from '@/lib/pivots'
 import { localizedPost, sentimentMeta, timeAgo } from '@/lib/feed'
 import { pickFeaturedPost } from '@/lib/featured-window'
 import { scanTradingView } from '@/lib/markets'
-import { calcularSentimiento, normalizarCambio, type ResultadoSentimiento } from '@/lib/globe/sentimiento'
+import { calcularSentimiento, type ResultadoSentimiento } from '@/lib/globe/sentimiento'
 import type { PostWithRelations } from '@/lib/types'
 import type { NoticiaPreview, CotizacionPreview, PivotePreview } from '@/components/modules/HomeFeatures'
 
@@ -32,7 +29,7 @@ import type { NoticiaPreview, CotizacionPreview, PivotePreview } from '@/compone
 // vivo 2026-10-09 junto a `SSE:SHCOMP`, tambien vacio; `SSE:000001` si responde y trae type=index
 // (Shanghai Composite, 3813.79 ese dia). China estaba quedando siempre en neutro por ese ticker
 // muerto. XJO: `TVC:XJO` y variantes (`ASX:XJO`, `ASX:AXJO`, `TVC:AUS200`, `TVC:AU200`) tampoco
-// devuelven fila — Australia sigue sin cobertura, normalizarCambio(null) la deja en 0 (neutro).
+// devuelven fila — Australia sigue sin cobertura(null) la deja en 0 (neutro).
 const GLOBE_EXTRA = [
   { symbol: 'SSE', tv: 'SSE:000001' },
   { symbol: 'XJO', tv: 'TVC:XJO' },
@@ -76,33 +73,21 @@ export default async function HomePage() {
   let featured: PostWithRelations | undefined
   let latest: PostWithRelations[] = []
   const categoryPosts: Record<string, PostWithRelations[]> = {}
-  let postCount = 0
-  let assetCount = 0
   let sourceDown = false
 
   const last24h = last24hIso()
 
-  // Separate from the posts try/catch below on purpose: a price-provider hiccup shouldn't
-  // flip the whole page into sourceDown — the hero just falls back to "—" for that one figure.
-  const btcPrice: PriceData | null = await getCachedPrices()
-    .then((prices) => prices.find((p) => p.symbol === 'BTC') ?? null)
-    .catch(() => null)
-
   try {
-    const [featuredPosts, latestPosts, postsByCategory, count, assets] = await Promise.all([
+    const [featuredPosts, latestPosts, postsByCategory] = await Promise.all([
       getFeaturedPosts(5, locale),
       getPublishedPosts({ since: last24h, limit: 60, locale }),
       Promise.all(CATEGORY_SLUGS.map((slug) => getPostsByCategory(slug, 3, locale))),
-      getPostCount(),
-      getAssetCount(),
     ])
 
     // Destacado = el más reciente de los marcados en el CMS que sigue dentro de sus 24 h (lib/featured-window.ts).
     // Se decide aquí, al renderizar, no en la consulta cacheada: así depende de Date.now() de cada regeneración.
     featured = pickFeaturedPost(featuredPosts)
     latest = latestPosts
-    postCount = count
-    assetCount = assets
 
     CATEGORY_SLUGS.forEach((slug, i) => {
       categoryPosts[slug] = postsByCategory[i]
@@ -149,11 +134,6 @@ export default async function HomePage() {
   // (no estan en el ticker) y se delega el calculo a una funcion pura y testeada
   // (lib/globe/sentimiento.ts), nunca inline aca.
   let riesgo: ResultadoSentimiento | null = null
-  // Mapa region->score para el mapa de calor del globo (plan 009 §3.2): mismas regiones que
-  // scripts/build-globe-mask.mjs (1 EE.UU./SPX, 2 Eurozona/DAX, 3 Reino Unido/FTSE, 4 Japon/NIKKEI,
-  // 5 China/SSE, 6 Australia/XJO). Si falta un dato, normalizarCambio(null) da 0 — ese continente
-  // simplemente se queda sin tiñe, no rompe el resto del mapa.
-  let sentimientoPorRegion: Record<number, number> = {}
   try {
     const filas = await getGlobeChanges()
     const porTicker = new Map(filas.map((f) => [f.s, f.d]))
@@ -163,7 +143,6 @@ export default async function HomePage() {
       return typeof v === 'number' ? v : null
     }
     const sse = cambioDe('SSE:000001')
-    const xjo = cambioDe('TVC:XJO')
     riesgo = calcularSentimiento({
       spx: cotizacionesGlobo.SPX?.cambio ?? null,
       dax: cotizacionesGlobo.DAX?.cambio ?? null,
@@ -172,17 +151,8 @@ export default async function HomePage() {
       sse,
       vix: cotizacionesGlobo.VIX?.cambio ?? null,
     })
-    sentimientoPorRegion = {
-      1: normalizarCambio(cotizacionesGlobo.SPX?.cambio ?? null),
-      2: normalizarCambio(cotizacionesGlobo.DAX?.cambio ?? null),
-      3: normalizarCambio(cotizacionesGlobo.FTSE?.cambio ?? null),
-      4: normalizarCambio(cotizacionesGlobo.NIKKEI?.cambio ?? null),
-      5: normalizarCambio(sse),
-      6: normalizarCambio(xjo),
-    }
   } catch {
-    // riesgo se queda null y sentimientoPorRegion vacio — el chip y el tiñe del globo
-    // simplemente no se muestran, no tumban el resto de la home.
+    // riesgo se queda null: la columna de riesgo no se muestra, el resto de la home sigue.
   }
 
   // Un solo pedido a getPivotQuotes('D') alimenta la vista previa chica del hero (BTC, classic
@@ -221,15 +191,11 @@ export default async function HomePage() {
 
       <HomeHero
         locale={locale}
-        postCount={postCount}
-        assetCount={assetCount}
-        btcPrice={btcPrice}
         noticiasPreview={noticiasPreview}
         cotizacionesPreview={cotizacionesPreview}
         pivotePreview={pivotePreview}
         cotizacionesGlobo={cotizacionesGlobo}
         riesgo={riesgo}
-        sentimientoPorRegion={sentimientoPorRegion}
       />
 
       <main id="main-content" tabIndex={-1} className="flex-grow pb-24 pt-10 max-w-[1200px] mx-auto px-6 md:px-8 w-full">

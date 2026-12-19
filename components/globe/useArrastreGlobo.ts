@@ -8,12 +8,10 @@ const UP = new THREE.Vector3(0, 1, 0)
 const RIGHT = new THREE.Vector3(1, 0, 0)
 
 const AUTO_GIRO_Y = 0.05 // rad/s, oeste a este, una vez en reposo
-const INCLINACION_REPOSO = 0.25 // rad, solo para la orientacion inicial
-// Con la orientacion de lib/globe/geo.ts, rotY=0 ya deja un meridiano de -90° (centro-oeste de
-// EEUU) mirando a camara. -PI/4 lo corre a -45°: America queda mas centrada hacia el Atlantico,
-// con un adelanto de Africa/Europa en el borde — el "America/Atlantico" que pide el plan 009
-// §1.0, sin quedar tan cerrado sobre un solo continente.
-const ROT_Y_INICIAL = -Math.PI / 4
+const INCLINACION_REPOSO = 0.28 // rad, solo para la orientacion inicial
+// Con la orientacion de lib/globe/geo.ts, rotY=0 deja el meridiano -90 mirando a camara. El valor
+// de abajo lo corre al Atlantico: America completa y el borde de Europa y Africa.
+const ROT_Y_INICIAL = -0.663 // -38 grados: deja el meridiano -52 de frente
 const FRICCION_POR_FRAME_60FPS = 0.95
 const EPSILON_VELOCIDAD = 0.0005
 const IMPULSO_TECLADO = 0.12
