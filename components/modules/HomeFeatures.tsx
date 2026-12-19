@@ -49,98 +49,130 @@ interface EventoCalendario {
   title: string
 }
 
-// --- Vista previa: Noticias verificadas — titulares rotando cada 4s ---
-function NoticiasRotator({ items }: { items: NoticiaPreview[] }) {
-  const [i, setI] = useState(0)
+// Cada bloque es clicable entero: el enlace vive en su título y se estira con after:inset-0 (patrón de enlace extendido,
+// para no anidar un <a> dentro de otro); los enlaces de dentro se elevan con z-10.
+function Bloque({ href, title, body, className, delay, visible, children }: { href: string; title: string; body: string; className?: string; delay: number; visible: boolean; children: React.ReactNode }) {
+  return (
+    <section className={clsx('group relative flex min-w-0 flex-col', visible ? 'hero-fade-up' : 'opacity-0', className)} style={visible ? { animationDelay: `${delay}ms` } : undefined}>
+      <header className="mb-6">
+        <h3 className="text-[15px] font-semibold text-ink">
+          <Link href={href} className="underline decoration-transparent decoration-1 underline-offset-[6px] transition-colors after:absolute after:inset-0 after:content-[''] group-hover:decoration-accent-cyan">
+            {title}
+          </Link>
+        </h3>
+        <p className="mt-1 max-w-[52ch] text-[13px] leading-relaxed text-ink-subtle">{body}</p>
+      </header>
+      {children}
+    </section>
+  )
+}
 
-  useEffect(() => {
-    if (items.length < 2 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    const id = setInterval(() => setI((v) => (v + 1) % items.length), 4000)
-    return () => clearInterval(id)
-  }, [items.length])
+// --- Noticias: la más reciente como titular de portada y las dos siguientes debajo ---
+function NoticiasPortada({ items }: { items: NoticiaPreview[] }) {
+  const [principal, ...resto] = items
+  if (!principal) return null
 
-  if (items.length === 0) return null
-  const item = items[i]
+  const meta = (item: NoticiaPreview) => (
+    <span className="flex items-center gap-2.5 text-[12px] text-ink-subtle">
+      <span className={clsx('rounded-full border px-2 py-0.5 text-[11px] font-medium', item.sentimientoClase)}>{item.sentimientoLabel}</span>
+      {item.fecha}
+    </span>
+  )
 
   return (
-    <div className="relative h-[72px] overflow-hidden">
-      <Link key={i} href={item.href} className="hero-fade-up absolute inset-0 flex flex-col justify-center gap-1.5" style={{ animationDuration: '350ms' }}>
-        <span className={clsx('inline-flex w-fit items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium', item.sentimientoClase)}>
-          {item.sentimientoLabel}
-        </span>
-        <p className="line-clamp-2 text-body-sm font-medium text-ink">{item.titulo}</p>
-        <p className="text-[10px] text-ink-subtle">{item.fecha}</p>
+    <div className="relative z-10 flex flex-col">
+      <Link href={principal.href} className="group/nota block">
+        <p className="line-clamp-4 text-balance font-serif text-[26px] font-semibold leading-[1.18] tracking-[-0.01em] text-ink transition-colors group-hover/nota:text-accent-cyan-soft sm:text-[34px]">
+          {principal.titulo}
+        </p>
+        <span className="mt-4 block">{meta(principal)}</span>
       </Link>
+      {resto.length > 0 && (
+        <ul className="mt-6 divide-y divide-white/10 border-t border-white/10">
+          {resto.map((item) => (
+            <li key={item.href}>
+              <Link href={item.href} className="group/nota flex flex-col gap-2 py-4">
+                <p className="line-clamp-2 font-serif text-[17px] leading-snug text-on-surface transition-colors group-hover/nota:text-accent-cyan-soft">{item.titulo}</p>
+                {meta(item)}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   )
 }
 
-// --- Vista previa: Terminal de mercados — BTC / oro / S&P 500, datos reales del snapshot ---
+// --- Mercados: BTC, oro y S&P 500 del snapshot del ticker ---
 function MercadosFilas({ items, locale }: { items: CotizacionPreview[]; locale: Locale }) {
   if (items.length === 0) return null
   const numberLocale = locale === 'en' ? 'en-US' : 'es-ES'
 
   return (
-    <div className="flex flex-col justify-center gap-2.5">
+    <ul className="flex flex-1 flex-col divide-y divide-white/10 border-y border-white/10">
       {items.map((q) => {
         const positivo = (q.cambio ?? 0) >= 0
         return (
-          <div key={q.simbolo} className="flex items-center justify-between gap-2 font-mono text-micro">
-            <span className="text-ink-muted">{q.label}</span>
-            <span className="tabular-nums text-ink">
+          <li key={q.simbolo} className="flex flex-1 items-center gap-3 py-5">
+            <span className="text-[13px] font-medium text-ink-muted">{q.label}</span>
+            <span className="ml-auto text-[28px] font-semibold leading-none tracking-[-0.02em] tabular-nums text-ink sm:text-[32px]">
               {q.moneda ? '$' : ''}
               {q.precio.toLocaleString(numberLocale, { maximumFractionDigits: q.precio > 100 ? 0 : 2 })}
             </span>
-            <span className={clsx('w-16 shrink-0 text-right tabular-nums', positivo ? 'text-semantic-success' : 'text-semantic-danger')}>
+            <span className={clsx('w-[4.75rem] shrink-0 text-right text-[13px] font-medium tabular-nums', positivo ? 'text-semantic-success' : 'text-semantic-danger')}>
               {q.cambio == null ? '—' : `${positivo ? '▲' : '▼'} ${Math.abs(q.cambio).toFixed(2)}%`}
             </span>
-          </div>
+          </li>
         )
       })}
-    </div>
+    </ul>
   )
 }
 
-// --- Vista previa: Puntos pivote — escalera R3..S3 de BTC con el precio actual marcado ---
-function PivoteEscalera({ datos, locale }: { datos: PivotePreview | null; locale: Locale }) {
-  if (!datos) return null
-  // locale explicito, no `undefined` (= locale del runtime): en el servidor Node.js suele
-  // resolver a en-US y en el navegador al idioma configurado por el usuario — con es-ES ese
-  // separador de miles pasa de coma a punto (89,399 vs 89.399) y React descarta todo el arbol
-  // por mismatch de hidratacion (visto en Safari con el sistema en español, plan 009 fix).
+// --- Puntos pivote: regla S3..R3 de BTC con el precio actual. Los niveles van equiespaciados (para que
+// las cifras nunca se pisen) y el precio se interpola entre los dos niveles que lo encierran.
+function PivoteRegla({ datos, locale }: { datos: PivotePreview; locale: Locale }) {
+  // locale explícito, no `undefined`: el del servidor y el del navegador difieren y React descarta el árbol
+  // por mismatch de hidratación (plan 009).
   const numberLocale = locale === 'en' ? 'en-US' : 'es-ES'
+  const formato = (v: number) => v.toLocaleString(numberLocale, { maximumFractionDigits: v > 100 ? 0 : 2 })
   const niveles = [
-    { label: 'R3', valor: datos.r3 },
-    { label: 'R2', valor: datos.r2 },
-    { label: 'R1', valor: datos.r1 },
-    { label: 'P', valor: datos.pivot },
-    { label: 'S1', valor: datos.s1 },
-    { label: 'S2', valor: datos.s2 },
-    { label: 'S3', valor: datos.s3 },
-  ]
-  const min = Math.min(datos.s3, datos.precioActual)
-  const max = Math.max(datos.r3, datos.precioActual)
-  const rango = max - min || 1
-  const posicion = ((datos.precioActual - min) / rango) * 100
+    ['S3', datos.s3],
+    ['S2', datos.s2],
+    ['S1', datos.s1],
+    ['P', datos.pivot],
+    ['R1', datos.r1],
+    ['R2', datos.r2],
+    ['R3', datos.r3],
+  ] as const
+  const precio = datos.precioActual
+  const tramo = niveles.findIndex(([, v]) => precio < v)
+  const indice =
+    tramo === 0 ? 0 : tramo === -1 ? niveles.length - 1 : tramo - 1 + (precio - niveles[tramo - 1][1]) / (niveles[tramo][1] - niveles[tramo - 1][1] || 1)
+  const posicion = (indice / (niveles.length - 1)) * 100
 
   return (
-    <div className="flex h-[140px] items-stretch gap-3">
-      <div className="relative w-px shrink-0 bg-hairline">
-        <span
+    <div className="px-5 sm:px-6">
+      <div className="relative h-[104px]">
+        <div
           aria-hidden="true"
-          className="absolute left-1/2 size-2 -translate-x-1/2 translate-y-1/2 rounded-full bg-accent-cyan shadow-[0_0_8px_var(--accent-cyan-glow)]"
-          style={{ bottom: `${posicion}%` }}
+          className="absolute inset-x-0 top-[52px] h-0.5 rounded-full"
+          style={{ background: 'linear-gradient(90deg, var(--semantic-danger), var(--hairline) 42%, var(--hairline) 58%, var(--semantic-success))' }}
         />
-      </div>
-      <div className="flex flex-1 flex-col justify-between py-0.5 font-mono text-[10px]">
-        {niveles.map((n) => (
-          <div key={n.label} className="flex items-center justify-between gap-2">
-            <span className={clsx('font-semibold', n.label === 'P' ? 'text-accent-cyan' : n.label[0] === 'R' ? 'text-semantic-success' : 'text-semantic-danger')}>
-              {n.label}
-            </span>
-            <span className="tabular-nums text-ink-muted">{n.valor.toLocaleString(numberLocale, { maximumFractionDigits: n.valor > 100 ? 0 : 2 })}</span>
-          </div>
-        ))}
+        <div className="absolute top-0 flex -translate-x-1/2 flex-col items-center gap-1" style={{ left: `${posicion}%` }}>
+          <span className="whitespace-nowrap text-[13px] font-semibold tabular-nums text-accent-cyan">BTC ${formato(precio)}</span>
+          <span aria-hidden="true" className="h-[24px] w-px bg-accent-cyan" />
+          <span aria-hidden="true" className="size-2.5 rounded-full bg-accent-cyan ring-4 ring-accent-cyan/20" />
+        </div>
+        <ol>
+          {niveles.map(([label, valor], i) => (
+            <li key={label} className="absolute top-[46px] flex -translate-x-1/2 flex-col items-center" style={{ left: `${(i / (niveles.length - 1)) * 100}%` }}>
+              <span aria-hidden="true" className="h-3.5 w-px bg-white/30" />
+              <span className={clsx('mt-2 text-[12px] font-semibold', label === 'P' ? 'text-ink' : label[0] === 'R' ? 'text-semantic-success' : 'text-semantic-danger')}>{label}</span>
+              <span className="text-[10px] tabular-nums text-ink-subtle sm:text-[12px]">{formato(valor)}</span>
+            </li>
+          ))}
+        </ol>
       </div>
     </div>
   )
@@ -235,73 +267,13 @@ function CalendarioPreview({ locale }: { locale: Locale }) {
         : dict.calendar.impactLow
 
   return (
-    <div className="flex flex-col justify-center gap-1.5">
-      <p className={clsx('text-[10px] font-medium uppercase tracking-wider', IMPACTO_CLASE[evento.impact] ?? 'text-ink-subtle')}>
-        {impactoLabel}
+    <div className="flex flex-col gap-3">
+      <p className="text-[44px] font-light leading-none tracking-[-0.03em] tabular-nums text-ink sm:text-[56px]">{faltan}</p>
+      <p className="font-serif text-[19px] leading-snug text-on-surface">{evento.title}</p>
+      <p className="flex items-center gap-2.5 text-[12px] font-medium">
+        <span className="rounded-xs bg-surface-2 px-1.5 py-0.5 text-ink-muted">{evento.currency}</span>
+        <span className={IMPACTO_CLASE[evento.impact] ?? 'text-ink-subtle'}>{impactoLabel}</span>
       </p>
-      <p className="flex items-center gap-1.5 text-body-sm font-medium text-ink">
-        <span className="shrink-0 rounded-xs bg-surface-2 px-1 py-0.5 font-mono text-[9px] text-ink-subtle" aria-hidden="true">
-          {evento.currency}
-        </span>
-        <span className="truncate">{evento.title}</span>
-      </p>
-      <p className="font-mono text-headline-sm tabular-nums text-accent-cyan">{faltan}</p>
-    </div>
-  )
-}
-
-interface Canal {
-  codigo: string // identificador corto tipo terminal — a proposito sin traducir, mismo criterio
-  // que CATEGORY_LABELS en Header.tsx (jerga de trading, igual en es/en "by existing design").
-  href: string
-  title: string
-  body: string
-  preview: React.ReactNode
-}
-
-// Una sola consola con 4 canales separados por lineas finas, no 4 tarjetas flotando sueltas —
-// el sitio ya se llama a si mismo "Terminal" en el header; esto se parece a un panel real de
-// varias columnas en vez del kit-de-tarjetas-SaaS generico (icono + titulo + cuerpo, todas con
-// el mismo borde redondeado) de la version anterior.
-function ColumnaTerminal({ canal, i, visible }: { canal: Canal; i: number; visible: boolean }) {
-  // La tarjeta entera era un <Link> y dentro vivian los enlaces de los previews (el titular
-  // rotatorio de NoticiasRotator enlaza a SU articulo). Eso es un <a> dentro de otro <a>: HTML
-  // invalido que rompia la hidratacion en la home — React descartaba el arbol y lo regeneraba en
-  // cliente ("Hydration failed… Invalid HTML tag nesting"), con el coste y el parpadeo que eso
-  // implica. Patron de enlace extendido: el contenedor es un div, el enlace al canal vive en el
-  // titulo y se estira sobre toda la tarjeta con after:inset-0, y los enlaces de dentro del
-  // preview se elevan por encima de esa capa. Asi se conservan las DOS afordancias que habia
-  // (clic en el titular -> ese articulo; clic en cualquier otro sitio -> el canal) sin anidar.
-  return (
-    <div
-      className={clsx(
-        'group relative flex h-full flex-col gap-4 px-5 py-6 transition-colors duration-200 hover:bg-white/[0.025]',
-        visible ? 'hero-fade-up' : 'opacity-0'
-      )}
-      style={visible ? { animationDelay: `${i * 70}ms` } : undefined}
-    >
-      <div className="flex items-center justify-between border-b border-white/10 pb-3 font-mono text-micro">
-        <span className="flex items-center gap-1.5 text-ink-muted transition-colors group-hover:text-accent-cyan">
-          <span className="text-accent-cyan" aria-hidden="true">
-            ❯
-          </span>
-          {canal.codigo}
-        </span>
-        <span className="splash-mark size-1.5 rounded-full bg-semantic-success" aria-hidden="true" />
-      </div>
-
-      {/* z-10 sobre la capa estirada del titulo: sin esto el after del enlace al canal se comeria
-          los clics de los enlaces del preview, que es justo lo que el anidamiento permitia. */}
-      <div className="relative z-10 min-h-[108px] flex-1 [&_a]:relative [&_a]:z-10">{canal.preview}</div>
-
-      <div>
-        <h3 className="text-body-sm font-semibold text-ink">
-          <Link href={canal.href} className="after:absolute after:inset-0 after:content-['']">
-            {canal.title}
-          </Link>
-        </h3>
-        <p className="mt-1 text-micro text-ink-subtle">{canal.body}</p>
-      </div>
     </div>
   )
 }
@@ -325,60 +297,37 @@ export function HomeFeatures({ locale, noticiasPreview, cotizacionesPreview, piv
           observer.disconnect()
         }
       },
-      { threshold: 0.2 }
+      { threshold: 0.1 }
     )
     observer.observe(el)
     return () => observer.disconnect()
   }, [])
 
-  const canales: Canal[] = [
-    { codigo: 'NEWS', href: '/articulos', title: features.news.title, body: features.news.body, preview: <NoticiasRotator items={noticiasPreview} /> },
-    { codigo: 'MKTS', href: '/markets', title: features.markets.title, body: features.markets.body, preview: <MercadosFilas items={cotizacionesPreview} locale={locale} /> },
-    { codigo: 'PVT', href: '/pivot-points', title: features.pivots.title, body: features.pivots.body, preview: <PivoteEscalera datos={pivotePreview} locale={locale} /> },
-    { codigo: 'CAL', href: '/calendario', title: features.calendar.title, body: features.calendar.body, preview: <CalendarioPreview locale={locale} /> },
-  ]
-
   return (
     <div id="lo-que-hay-dentro" ref={sectionRef} className="scroll-mt-[var(--header-scroll-offset)]">
       <div className="section-container">
-        <div className="overflow-hidden rounded-2xl border border-white/10 bg-white/[0.02]">
-          {/* Barra de estado: la unica pieza "audaz" del bloque — el resto se queda quieto y
-              disciplinado debajo. Nada de titulo editorial tipo "Lo que hay dentro": esto lee
-              como el encabezado de una consola real, no como un h2 decorativo. */}
-          <div className="flex items-center justify-between border-b border-white/10 px-5 py-2.5 font-mono text-[11px] text-ink-subtle">
-            <span className="flex items-center gap-2">
-              <span className="size-1.5 rounded-full bg-semantic-success" aria-hidden="true" />
-              GRIZZLY://TERMINAL
-            </span>
-            <span className="splash-mark text-accent-cyan" aria-hidden="true">
-              ▊
-            </span>
-          </div>
+        <div className="grid gap-x-16 gap-y-16 lg:grid-cols-12">
+          <Bloque href="/articulos" title={features.news.title} body={features.news.body} className="lg:col-span-7" delay={0} visible={visible}>
+            <NoticiasPortada items={noticiasPreview} />
+          </Bloque>
+          <Bloque href="/markets" title={features.markets.title} body={features.markets.body} className="lg:col-span-5" delay={80} visible={visible}>
+            <MercadosFilas items={cotizacionesPreview} locale={locale} />
+          </Bloque>
 
-          {/* Movil: carrusel horizontal con scroll-snap, un canal a la vez. */}
-          <ul className="flex snap-x snap-mandatory divide-x divide-white/10 overflow-x-auto sm:hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label={features.title}>
-            {canales.map((canal, i) => (
-              <li key={canal.href} className="w-[82vw] shrink-0 snap-center">
-                <ColumnaTerminal canal={canal} i={i} visible={visible} />
-              </li>
-            ))}
-          </ul>
+          {pivotePreview && (
+            <Bloque href="/pivot-points" title={features.pivots.title} body={features.pivots.body} className="border-t border-white/10 pt-10 lg:col-span-12" delay={160} visible={visible}>
+              <PivoteRegla datos={pivotePreview} locale={locale} />
+            </Bloque>
+          )}
 
-          {/* Tablet+: las 4 columnas side by side, separadas por hairlines — un panel, no 4
-              cajas sueltas. */}
-          <ul className="hidden sm:grid sm:grid-cols-2 sm:divide-x sm:divide-white/10 lg:grid-cols-4" aria-label={features.title}>
-            {canales.map((canal, i) => (
-              <li key={canal.href} className={clsx(i < 2 && 'sm:border-b sm:border-white/10 lg:border-b-0')}>
-                <ColumnaTerminal canal={canal} i={i} visible={visible} />
-              </li>
-            ))}
-          </ul>
+          <Bloque href="/calendario" title={features.calendar.title} body={features.calendar.body} className="border-t border-white/10 pt-10 lg:col-span-5" delay={240} visible={visible}>
+            <CalendarioPreview locale={locale} />
+          </Bloque>
 
-          {/* Miedo y codicia: cripto (alternative.me) y bolsa (cálculo propio). Se carga en el
-              cliente y, si una fuente falla, ese medidor simplemente no se muestra. */}
-          <div className="border-t border-white/10 px-5 py-5">
-            <h3 className="mb-4 font-mono text-[11px] uppercase tracking-wider text-ink-subtle">{dict.fearGreed.homeHeading}</h3>
-            <div className="grid gap-8 sm:grid-cols-2">
+          {/* Miedo y codicia: cripto (alternative.me) y bolsa (cálculo propio). Se carga en el cliente y, si una fuente falla, esa regla no se muestra. */}
+          <div className="border-t border-white/10 pt-10 lg:col-span-7">
+            <h3 className="mb-6 text-[15px] font-semibold text-ink">{dict.fearGreed.homeHeading}</h3>
+            <div className="flex flex-col gap-8">
               <FearGreedGauge kind="crypto" compact />
               <FearGreedGauge kind="stocks" compact />
             </div>
