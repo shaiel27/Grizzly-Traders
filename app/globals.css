@@ -422,10 +422,10 @@
    Sin data-intro (reduced motion, segunda visita, navegacion interna) nada de esto existe. */
 :root {
   --intro-recorrido: 90svh;
-  --intro-globo: min(90svh, 105vw);
-  /* Altura del centro del globo: la deriva del TAMAÑO de la caja para que el anillo exterior del HUD (radio ~0.42 de la caja) quede siempre
-     dentro de la pantalla, con ~40px de margen arriba. Antes era un 42svh fijo con una caja de 118svh: el anillo salia ~190px por encima del borde. */
-  --intro-globo-y: calc(var(--intro-globo) * 0.43 + 24px + var(--header-height));
+  --intro-globo: min(165svh, 130vw);
+  /* Centro del globo, bajo el borde inferior de la pantalla: solo asoma el horizonte y el titulo queda
+     arriba, libre. El 0.31 es el radio del globo dentro de su caja (GloboHolografico.tsx, CAMARA_Z). */
+  --intro-globo-y: calc(55svh + var(--intro-globo) * 0.31 + var(--header-height));
 }
 @media (max-width: 1023px) {
   :root {

@@ -108,12 +108,12 @@ export function useIntroInicio(refs: RefsIntro) {
         globoDx: rd.left + rd.width / 2 - (rc.left + rc.width / 2),
         globoDy: rd.top + rd.height / 2 - (rc.top + rc.height / 2),
         globoEscala: rc.width > 0 ? rd.width / rc.width : 1,
-        // En la intro el titulo va centrado y apoyado en la parte baja de la pantalla, sobre el globo, dejando
-        // sitio debajo para la pista "desliza para explorar". 150px (antes 110): con el titulo en
-        // 4 lineas (movil angosto, title wrapea) el hueco quedaba tan justo que "desliza para
-        // explorar" tocaba la ultima linea — verificado visualmente con capturas en varios anchos.
+        // En la intro el titulo va centrado en la parte alta: debajo asoma el horizonte del globo, que no
+        // debe taparlo.
         textoDx: window.innerWidth / 2 - (rt.left + rt.width / 2),
-        textoDy: escenaTop + window.innerHeight - 150 - rt.bottom,
+        // El horizonte empieza al 55% del alto: un titular largo (ingles, 5 lineas) sube para no taparlo,
+        // dejando siempre sitio arriba para la etiqueta y debajo para la linea de contexto.
+        textoDy: escenaTop + Math.max(64, Math.min(window.innerHeight * 0.14, window.innerHeight * 0.55 - rt.height - 56)) - rt.top,
       }
     }
 

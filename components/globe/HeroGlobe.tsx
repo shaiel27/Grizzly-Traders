@@ -30,10 +30,9 @@ export type EstadoCargaGlobo = 'listo' | 'cargando' | 'sin-webgl' | 'error'
 type EstadoFallback = Exclude<EstadoCargaGlobo, 'listo'>
 
 // Radio de la esfera proyectada, en fraccion del semi-lado de la caja: esfera de radio 1 vista
-// desde z=5.2 con fov 42 (camara de GloboHolografico) -> tan(asin(1/5.2)) / tan(21deg) = 0.5106.
-// Medido en captura a 1440px: caja de 1062px, globo de ~544px de diametro (0.512). Con viewBox
+// desde z=4.3 con fov 42 (camara de GloboHolografico) -> tan(asin(1/4.3)) / tan(21deg) = 0.623. Con viewBox
 // -100..100 el contorno cae exactamente donde aparece el globo real: sin salto al cruzarse.
-const R_SILUETA = 51.06
+const R_SILUETA = 62.3
 
 // Placeholder de carga: la silueta del globo con un brillo que recorre el limbo. SVG + CSS puro
 // (cero JS por frame, nada de WebGL), del mismo tamaño y posicion que la esfera final. El

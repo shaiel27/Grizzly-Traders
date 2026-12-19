@@ -15,7 +15,6 @@ import {
   formatearDelta,
   opacidadReticula,
   siluetaCuerpo,
-  tieneSenalIntradia,
   type SiluetaPin,
 } from '@/lib/globe/pin-estados'
 
@@ -80,7 +79,7 @@ const ALTO_BADGE = 0.062
 // y la silueta exterior mide 21.2px, asi que ese par queda con ~3.5px de hueco. Subir mas los
 // solaparia. Sigue muy por debajo del objetivo de raycast (esfera de radio 0.07 contra un
 // semilado visible de 0.0535), asi que el contrato de RADIO_HIT no se toca.
-const TAM_CUERPO = 0.118
+const TAM_CUERPO = 0.09
 // P3 — lado del sprite de la reticula ANTES del factor de estado: 0.122 -> 0.128. NO es un
 // rediseño del canal de ESTADO — los factores de escalaReticula (1.5 / 1.3 / 1.04) son contrato y
 // siguen intactos. Es lo contrario: crece lo justo para que el aire alrededor del cuerpo nuevo
@@ -88,7 +87,7 @@ const TAM_CUERPO = 0.118
 // la placa dura del cuerpo (0.0848, que es el borde que se ve; las dos bandas de fuera son
 // desvanecido): marco de hover 0.1298 -> 4.45px de aire, marco de seleccion 0.1038 -> 1.88px.
 // En reposo 0.1920, invisible.
-const TAM_RETICULA = 0.128
+const TAM_RETICULA = 0.098
 // Escala de reposo en el JSX para que el sprite no exista ni un frame a su escala por defecto
 // (1 unidad de mundo = ~198px). useFrame la sobreescribe el mismo frame y la opacidad de reposo
 // es 0, asi que es cinturon y tirantes — pero un sprite de 198px aunque sea invisible es el tipo
@@ -108,10 +107,6 @@ const Z_RETICULA = 0.044 // 0.001 (~0.2px) por detras del cuerpo: orden de pinta
 // El techo esta medido y no es de gusto: el radio exterior tiene que quedarse DENTRO de la placa
 // dura del cuerpo (semiextension 0.0424 = 8.4px) para que de frente siga tapado y no le añada
 // un borde a la silueta — que es el canal de TIPO. 0.034 son 6.7px, o sea 1.7px de margen.
-const RADIO_ANCLA_INT = 0.024
-const RADIO_ANCLA_EXT = 0.034
-const Z_ANCLA = 0.0015
-const OPACIDAD_ANCLA = 0.58
 const OPACIDAD_BADGE = 0.95
 // P2 dejo aqui escrito el problema que no sabia resolver: "el offset es el mismo para los 8
 // pines, asi que la separacion entre dos badges es la separacion entre sus pines; WTI y
@@ -260,7 +255,6 @@ const PESO_ARO = 13
 // el cuadrado (borde interior del aro a 19.3) son 9.3px de textura, 1.69px en desktop y 1.06px en
 // movil. Ese 1.06 es el limite — del mismo orden que el 1.03px con el que ya vive el suelo del
 // foso en movil — y es la razon de que el punto no pase de 10.
-const RADIO_PUNTO = 10
 // P4 — 0.22 -> 0.32. El relleno es el interior del marcador y al 0.22 media 1.53:1 contra
 // --globe-base: a 23px eso se lee como un aro hueco, no como una ficha. A 0.32 mide 2.04:1 — el
 // interior tiene por fin identidad de color, que es lo que deja distinguir "disco ambar" de
@@ -269,7 +263,6 @@ const RADIO_PUNTO = 10
 //   · el relleno sigue siendo mas oscuro que el mapa: 5.91:1 contra un punto de tierra (antes
 //     7.85), muy por encima del 3:1 de WCAG 1.4.11 — o sea que subirlo no devuelve el pin al mapa
 //   · la paridad entre tipos aguanta en el 1.6%, bajo la tolerancia del 2% que vigila el test
-const ALFA_RELLENO = 0.32
 const TINTA_PLACA = '#020a18' // --globe-base
 // El foso, de fuera a dentro. `extra` es la extension EXTRA sobre el borde exterior del aro y
 // `opacidad` es la que la banda debe ALCANZAR (acumulada, no la del trazo) — crearTexturaCuerpo
@@ -347,40 +340,19 @@ function crearTexturaCuerpo(silueta: SiluetaPin, color: string): THREE.CanvasTex
     const bordeAro = extAro + PESO_ARO / 2
     const factorFoso = silueta === 'disco' ? 1 : FACTOR_FOSO_CUADRADO
 
-    // Tono 1 — el foso. Tres siluetas llenas de fuera a dentro; la ultima tapa ademas todo el
-    // interior, asi que el mismo trazo que separa del mapa es el suelo sobre el que se compone el
-    // relleno. Como cada pasada se pinta ENCIMA de la anterior, el alpha del trazo no es la
-    // opacidad que se busca sino la que falta para llegar a ella: de ahi el despeje.
+    // Halo oscuro para separar el pin del mapa (crema de dia, azul de noche), relleno del color del
+    // tipo y borde blanco. La silueta sigue distinguiendo el tipo ademas del color.
     ctx.fillStyle = TINTA_PLACA
-    let acumulada = 0
-    for (const banda of BANDAS_FOSO) {
-      ctx.globalAlpha = (banda.opacidad - acumulada) / (1 - acumulada)
-      trazarSilueta(ctx, silueta, bordeAro + banda.extra * factorFoso)
-      ctx.fill()
-      acumulada = banda.opacidad
-    }
-
-    // Tono 2 — relleno translucido, hasta el borde EXTERIOR del aro y no hasta el interior: asi
-    // el aro se traza entero encima del relleno, con un respaldo uniforme. Si el relleno acabara
-    // en el borde interior, el antialias dejaria una costura de foso entre aro y relleno, y la
-    // mitad exterior del aro se compondria sobre un tono distinto que la interior — un degradado
-    // de 1px, que es exactamente lo que a este tamaño no se puede permitir.
-    ctx.globalAlpha = ALFA_RELLENO
-    ctx.fillStyle = color
-    trazarSilueta(ctx, silueta, bordeAro)
+    ctx.globalAlpha = 0.55
+    trazarSilueta(ctx, silueta, bordeAro + BANDAS_FOSO[BANDAS_FOSO.length - 1].extra * factorFoso)
     ctx.fill()
-
-    // Tono 3 — aro + punto central, la misma tinta al mismo alpha para que sean UN tono y no dos.
     ctx.globalAlpha = 1
-    ctx.strokeStyle = color
+    ctx.fillStyle = color
+    trazarSilueta(ctx, silueta, extAro * 0.85)
+    ctx.fill()
+    ctx.strokeStyle = '#ffffff'
     ctx.lineWidth = PESO_ARO
-    trazarSilueta(ctx, silueta, extAro)
     ctx.stroke()
-    ctx.fillStyle = color
-    trazarSilueta(ctx, 'disco', RADIO_PUNTO)
-    ctx.fill()
-
-    ctx.globalAlpha = 1
   }
   const textura = new THREE.CanvasTexture(canvas)
   textura.needsUpdate = true
@@ -512,7 +484,6 @@ interface RecursosPin {
   cuerpo: Record<SiluetaPin, THREE.CanvasTexture>
   reticulaBase: THREE.CanvasTexture
   reticulaExtension: THREE.CanvasTexture
-  ancla: THREE.RingGeometry
 }
 
 function crearRecursosPin(): RecursosPin {
@@ -524,7 +495,6 @@ function crearRecursosPin(): RecursosPin {
     },
     reticulaBase: crearTexturaReticula(0, 0.22),
     reticulaExtension: crearTexturaReticula(0.25, 0.44),
-    ancla: new THREE.RingGeometry(RADIO_ANCLA_INT, RADIO_ANCLA_EXT, 24),
   }
 }
 
@@ -534,7 +504,6 @@ function liberarRecursosPin(recursos: RecursosPin): void {
   recursos.cuerpo.rombo.dispose()
   recursos.reticulaBase.dispose()
   recursos.reticulaExtension.dispose()
-  recursos.ancla.dispose()
 }
 
 interface PinProps {
@@ -574,7 +543,6 @@ function Pin({
   // funciones acepta un EstadoPin, y eso es el contrato — es lo que impide que "seleccionado"
   // vuelva a colarse dentro del cuerpo del pin.
   const silueta = siluetaCuerpo(marcador.tipo)
-  const tintaCuerpo = colorCuerpo(marcador.tipo)
   const textoDelta = formatearDelta(cambio)
   const tintaDelta = colorDelta(cambio)
 
@@ -605,7 +573,6 @@ function Pin({
   const reticulaBaseMatRef = useRef<THREE.SpriteMaterial>(null)
   const reticulaExtRef = useRef<THREE.Sprite>(null)
   const reticulaExtMatRef = useRef<THREE.SpriteMaterial>(null)
-  const anclaMatRef = useRef<THREE.MeshBasicMaterial>(null)
   const badgeRef = useRef<THREE.Sprite>(null)
   const badgeMatRef = useRef<THREE.SpriteMaterial>(null)
   const hitRef = useRef<THREE.Mesh>(null)
@@ -685,18 +652,6 @@ function Pin({
         ? 0
         : decaimientoDestello(recortar01((t - inicioFlashRef.current) / DURACION_FLASH))
 
-    // Pulse SOLO con senal: el latido existe cuando hay cambio intradia real. El idle sin senal
-    // queda absolutamente quieto (sin pulso infinito decorativo), y cada pin lleva su propia fase
-    // para que los 8 no respiren sincronizados.
-    // P1 — el latido se mudo del halo (muerto) a la marca de contacto, y SOLO en brillo: la onda,
-    // la frecuencia (2.4), la fase (1.7*indice) y la amplitud de brillo (0.8..1.2) son byte a byte
-    // las de F1, para no reabrir una decision de motion dentro de un rediseño de color. El factor
-    // de ESCALA del pulso (0.92..1.08) si se cayo: un ancla que respira de tamaño contradice lo
-    // unico que el ancla tiene que decir, que es "esto esta clavado aqui".
-    const pulsando = !reducedMotion && tieneSenalIntradia(cambio)
-    const onda = 0.5 + 0.5 * Math.sin(t * 2.4 + indice * 1.7)
-    const factorBrilloPulso = pulsando ? 0.8 + 0.4 * onda : 1
-
     // opacidad compuesta: cara oculta × entrada (el destello solo suma brillo, no visibilidad)
     const opacidad = opacidadBase * progresoEntrada
 
@@ -708,9 +663,6 @@ function Pin({
 
     if (visualRef.current) visualRef.current.scale.setScalar(0.9 + 0.1 * progresoEntrada)
     if (cuerpoMatRef.current) cuerpoMatRef.current.opacity = opacidad
-    if (anclaMatRef.current) {
-      anclaMatRef.current.opacity = Math.min(1, opacidad * (OPACIDAD_ANCLA * factorBrilloPulso + 0.35 * boost))
-    }
 
     const ladoReticula = TAM_RETICULA * escalaReticulaRef.current
     const presencia = opacidad * opacidadReticulaRef.current
@@ -733,27 +685,6 @@ function Pin({
   return (
     <group ref={grupoRef} position={posicion} quaternion={orientacion}>
       <group ref={visualRef}>
-        {/* Capa 1 — ancla = contacto. Lo UNICO del pin que vive en el plano tangente (el anillo
-            de RingGeometry nace en XY, y XY local ya es la tangente porque Z local es la normal),
-            asi que es lo unico que se escora al girar el globo. Ese escorzo es el que amarra el
-            marcador a la esfera; las capas billboard de arriba no podrian hacerlo sin ponerse de
-            canto. DoubleSide para que siga existiendo en la cara oculta, donde se ve por detras.
-            P2 — aqui NO se aplica alphaTintaCuerpo, y es deliberado: esa correccion existe porque
-            el cuerpo tenia AREA solida compitiendo con la escena, y el ancla es una hairline de
-            1.6px ya rebajada al 0.45. Multiplicarla por 0.83 la dejaria en 0.37 y es justo en el
-            limbo — donde el ancla es lo unico que hace su trabajo — donde menos puede permitirselo. */}
-        <mesh geometry={recursos.ancla} position={[0, 0, Z_ANCLA]}>
-          <meshBasicMaterial
-            ref={anclaMatRef}
-            color={tintaCuerpo}
-            toneMapped={false}
-            transparent
-            opacity={OPACIDAD_ANCLA}
-            depthWrite={false}
-            side={THREE.DoubleSide}
-          />
-        </mesh>
-
         {/* Capa 2 — reticula = ESTADO. Dos sprites (billboard: miran a camara, asi que el giro del
             globo no les deforma el marco) con la misma caja y la misma escala amortiguada. La base
             son los cuatro corchetes cortos; la extension es solo el tramo nuevo del brazo, y su

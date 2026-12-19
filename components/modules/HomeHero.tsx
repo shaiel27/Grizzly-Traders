@@ -4,16 +4,14 @@ import Link from 'next/link'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { clsx } from 'clsx'
 import { Button } from '@/components/ui'
-import { HeroGlobe, type EstadoCargaGlobo } from '@/components/globe/HeroGlobe'
+import { HeroGlobe } from '@/components/globe/HeroGlobe'
 import type { DatosGlobo } from '@/components/globe/GloboHolografico'
 import { HomeFeatures, type NoticiaPreview, type CotizacionPreview, type PivotePreview } from './HomeFeatures'
 import { useIntroInicio } from './useIntroInicio'
-import { FondoHero } from '@/components/globe/FondoHero'
 import { LeyendaGlobo } from '@/components/globe/LeyendaGlobo'
 import { estadoSesiones, type EstadoSesion } from '@/lib/globe/sesiones'
 import { getDictionary, type Locale } from '@/lib/i18n/get-dictionary'
 import { scrollSuaveA } from '@/lib/scroll'
-import type { PriceData } from '@/lib/prices'
 import type { ResultadoSentimiento } from '@/lib/globe/sentimiento'
 
 // Caja del globo: la usan la caja real (cajaRef) y su hueco de destino de la intro (destinoRef),
@@ -46,46 +44,37 @@ function suaveSalida(t: number): number {
 
 interface HomeHeroProps {
   locale: Locale
-  postCount: number
-  assetCount: number
-  btcPrice: PriceData | null
   noticiasPreview: NoticiaPreview[]
   cotizacionesPreview: CotizacionPreview[]
   pivotePreview: PivotePreview | null
   cotizacionesGlobo: Record<string, { precio: number; cambio: number | null }>
   riesgo: ResultadoSentimiento | null
-  sentimientoPorRegion: Record<number, number>
 }
 
 export function HomeHero({
   locale,
-  postCount,
-  assetCount,
-  btcPrice,
   noticiasPreview,
   cotizacionesPreview,
   pivotePreview,
   cotizacionesGlobo,
   riesgo,
-  sentimientoPorRegion,
 }: HomeHeroProps) {
   const dict = getDictionary(locale).home
-  const numberLocale = locale === 'en' ? 'en-US' : 'es-ES'
   // El texto espera a que el globo avise que esta listo (o a su propio timeout de 2s si WebGL
   // tarda/falla) para que ambos arranquen su secuencia de entrada juntos, en vez de que el
   // texto aparezca mientras el canvas todavia esta cargando.
   const [listo, setListo] = useState(false)
-  // Estado de carga del globo (F0-02): independiente de `listo` de arriba — ese controla
-  // cuando entra el texto del hero (onReady o timeout de 2s), este que haya de verdad un
-  // globo para arrastrar. Arranca en 'cargando', igual que HeroGlobe.
-  const [estadoGlobo, setEstadoGlobo] = useState<EstadoCargaGlobo>('cargando')
-
   // Estado de sesiones del mercado (plan 009 §2): se recalcula cada 30s, no en cada frame — es
   // la hora, no algo que necesite 60fps. Arranca vacio (nada de Date.now() en el render, la
   // regla react-hooks/purity) y se llena en un efecto, despues de montar.
   const [estadosSesion, setEstadosSesion] = useState<EstadoSesion[]>([])
+  const [horaUtc, setHoraUtc] = useState('')
   useEffect(() => {
-    const actualizar = () => setEstadosSesion(estadoSesiones(new Date()))
+    const actualizar = () => {
+      const ahora = new Date()
+      setEstadosSesion(estadoSesiones(ahora))
+      setHoraUtc(ahora.toISOString().slice(11, 16))
+    }
     actualizar()
     const id = setInterval(actualizar, 30_000)
     return () => clearInterval(id)
@@ -238,50 +227,17 @@ export function HomeHero({
     window.history.replaceState(null, '', window.location.pathname + window.location.search)
   }
 
-  const price = btcPrice?.price ?? null
-  const changePercent = btcPrice?.changePercent24h ?? 0
+  const datosGlobo: DatosGlobo = { cotizacionesPines: cotizacionesGlobo }
 
-  const datosGlobo: DatosGlobo = {
-    precioBtc: price !== null ? price.toLocaleString(numberLocale, { maximumFractionDigits: 0 }) : '—',
-    // El Math.abs que vivia aqui perdia el signo de verdad: la etiqueta del aro HUD compone
-    // `${deltaPositivo ? '+' : ''}${deltaBtc}%`, asi que un delta NEGATIVO se imprimia "2.4%" sin
-    // el menos y la direccion quedaba solo en el color — WCAG 1.4.1 (el color no puede ser el
-    // unico canal). Ahora deltaBtc trae su propio signo: toFixed ya pone el '-' y nunca pone '+',
-    // que es justo lo que el prefijo de la plantilla aporta. deltaPositivo se queda porque el aro
-    // lo usa tambien para elegir el color y el sentido de barrido del gauge.
-    deltaBtc: price !== null ? changePercent.toFixed(1) : '—',
-    deltaPositivo: changePercent >= 0,
-    posts: postCount,
-    assets: assetCount,
-    etiquetaNoticias: `${postCount.toLocaleString(numberLocale)} ${dict.globeLabelNoticias}`,
-    etiquetaActivos: `${assetCount.toLocaleString(numberLocale)} ${dict.globeLabelActivos}`,
-    cotizacionesPines: cotizacionesGlobo,
-    sentimientoPorRegion,
-  }
+  // Linea de contexto de la intro: la hora y que plazas estan abiertas, con datos reales.
+  const abierta = (id: string) => (estadosSesion.find((e) => e.id === id)?.abierto ? dict.globoPlazaAbierta : dict.globoPlazaCerrada)
+  const contextoIntro = horaUtc && `${horaUtc} UTC · Wall Street ${abierta('nuevayork')}, ${dict.globoSesiones.londres} ${abierta('londres')}`
 
   return (
-    <section className="relative isolate overflow-clip bg-black" aria-label={dict.heroSectionAria}>
-      {/* Fondo de TODA la seccion (hero + tarjetas, que viven en la misma <section>), no solo el
-          cuadrado del Canvas del globo — antes el campo de estrellas vivia dentro de ese Canvas
-          y en pantallas anchas se notaba su borde recto contra el negro liso de alrededor (plan
-          009 B4). Canvas 2D aparte: no compite por GPU/contexto con el globo. overflow-clip (no
-          -hidden): durante la intro la escena queda `position:sticky` (useIntroInicio.ts) y
-          overflow:hidden convertiria a esta seccion en el contenedor de scroll del sticky,
-          rompiendolo. */}
-      <FondoHero />
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
-        <div
-          className="hero-glow-a absolute -left-[10%] -top-[15%] size-[55vw] max-w-[640px] rounded-full blur-[110px]"
-          style={{ background: 'radial-gradient(circle, color-mix(in srgb, var(--gradient-violet) 55%, transparent) 0%, transparent 70%)' }}
-        />
-        <div
-          className="hero-glow-b absolute -bottom-[20%] -right-[8%] size-[50vw] max-w-[560px] rounded-full blur-[110px]"
-          style={{ background: 'radial-gradient(circle, color-mix(in srgb, var(--accent-cyan) 45%, transparent) 0%, transparent 70%)' }}
-        />
-      </div>
-      {/* Difuminado hacia la siguiente seccion (plan 009 B5/§10.4): antes el corte entre este
-          negro puro y --canvas (#090909) era brusco. Mismo tramo que la mascara de FondoHero,
-          para que las estrellas se apaguen justo donde el color empieza a virar, no antes. */}
+    // overflow-clip (no -hidden): durante la intro la escena queda `position:sticky` (useIntroInicio.ts) y
+    // overflow:hidden convertiria a esta seccion en el contenedor de scroll del sticky, rompiendolo.
+    <section className="relative isolate overflow-clip bg-canvas" aria-label={dict.heroSectionAria}>
+      {/* Difuminado hacia la siguiente seccion */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 z-[1] h-[140px] bg-gradient-to-b from-transparent to-[var(--canvas)] md:h-[220px]" />
 
       {/* Intro de primera carga (useIntroInicio.ts): la pista da el recorrido de scroll
@@ -322,17 +278,22 @@ export function HomeHero({
                     display-lg (62px) es el techo ahora. tracking mas cerrado: sensacion mas bold.
                     lg:w-fit: useIntroInicio.ts mide el ancho real del h1 para centrarlo durante la
                     intro — sin esto mediria el ancho de la columna entera, no el del texto. */}
-                <h1
-                  ref={tituloRef}
-                  className={clsx(
-                    'text-display-lg-mobile font-bold tracking-[-0.02em] text-ink sm:text-display-lg lg:w-fit',
-                    listo ? 'hero-fade-up' : 'opacity-0'
-                  )}
-                  style={listo ? { animationDelay: '100ms' } : undefined}
-                >
-                  <span className="block">{dict.heroTitleLine1}</span>
-                  <span className="block">{dict.heroTitleLine2}</span>
-                </h1>
+                <div className="relative lg:w-fit">
+                  <h1
+                    ref={tituloRef}
+                    className={clsx(
+                      'text-display-lg-mobile font-bold tracking-[-0.02em] text-ink sm:text-display-lg lg:w-fit',
+                      listo ? 'hero-fade-up' : 'opacity-0'
+                    )}
+                    style={listo ? { animationDelay: '100ms' } : undefined}
+                  >
+                    <span className="block">{dict.heroTitleLine1}</span>
+                    <span className="block">{dict.heroTitleLine2}</span>
+                  </h1>
+                  <p data-intro-solo className="absolute left-1/2 top-full mt-4 w-max max-w-[92vw] -translate-x-1/2 text-center text-[15px] text-ink-muted" style={{ opacity: 'var(--intro-cue, 1)' }}>
+                    {contextoIntro}
+                  </p>
+                </div>
                 {/* data-intro-resto (y el de mas abajo): durante la intro esto queda en opacity:0
                     hasta el ultimo tramo del scroll (ver --intro-resto en globals.css/useIntroInicio.ts)
                     — viaja pegado a textoRef asi que se traslada junto con el titulo, pero no se ve
@@ -343,30 +304,6 @@ export function HomeHero({
                   <p className={clsx('mt-5 max-w-md text-body text-on-surface-variant', listo ? 'hero-fade-up' : 'opacity-0')} style={listo ? { animationDelay: '220ms' } : undefined}>
                     {dict.heroLead}
                   </p>
-                  {/* Pastilla en vez de linea de texto suelta: ahora se lee como una pista de uso,
-                      no como otro renglon de copy. F0-02: solo se pinta con el globo en 'listo'
-                      — sin globo no hay nada que arrastrar. Monta en el mismo commit en que
-                      arranca la secuencia de entrada (onReady del globo pinta listo y estado a
-                      la vez), asi su retardo de 340ms respeta el escalonado existente y no
-                      desplaza a nadie visible: los CTA de abajo siguen en opacity-0 hasta los
-                      460ms. */}
-                  {listo && estadoGlobo === 'listo' && (
-                    <p
-                      className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-hairline bg-white/[0.03] px-3 py-1.5 font-mono text-micro text-ink-muted hero-fade-up"
-                      style={{ animationDelay: '340ms' }}
-                    >
-                      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                        <path
-                          d="M8 1.5 L8 11.5 M8 1.5 L5 4.5 M8 1.5 L11 4.5 M3 9 C3 12.5 5.2 14.5 8 14.5 C10.8 14.5 13 12.5 13 9"
-                          stroke="currentColor"
-                          strokeWidth="1.3"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                      {dict.heroDragHint}
-                    </p>
-                  )}
                 </div>
               </div>
 
@@ -397,21 +334,19 @@ export function HomeHero({
               <div ref={destinoRef} data-globo-destino aria-hidden="true" className={clsx(CLASES_CAJA_GLOBO, 'invisible pointer-events-none')} />
               <div ref={cajaRef} data-globo-caja className={CLASES_CAJA_GLOBO}>
                 <div ref={globoEscalaRef} className="relative size-full" style={{ willChange: 'transform' }}>
-                  {/* Halo detras del globo (plan 009 §10.3): vive dentro del mismo wrapper que se
-                      escala con el scroll, asi se encoge junto con el globo sin logica aparte.
-                      Reusa la respiracion de .splash-mark (ya definida en globals.css) en vez de un
-                      keyframe nuevo solo para esto. */}
+                  {/* Atmosfera: el globo ocupa el 62% de la caja, el halo nace en su borde y se apaga en r*1.17 */}
                   <div
                     aria-hidden="true"
-                    className="splash-mark pointer-events-none absolute -inset-[8%] -z-10 rounded-full blur-[60px]"
-                    style={{ background: 'radial-gradient(circle, color-mix(in srgb, var(--accent-cyan) 30%, transparent) 0%, transparent 72%)' }}
+                    className="pointer-events-none absolute inset-0 -z-10"
+                    style={{ background: 'radial-gradient(circle closest-side, transparent 60%, color-mix(in srgb, var(--accent-cyan) 34%, transparent) 62.3%, transparent 73%)' }}
                   />
-                  <HeroGlobe datos={datosGlobo} ariaLabel={dict.globeAria} locale={locale} estadosSesion={estadosSesion} onReady={() => setListo(true)} onEstadoCarga={setEstadoGlobo} />
+                  <HeroGlobe datos={datosGlobo} ariaLabel={dict.globeAria} locale={locale} estadosSesion={estadosSesion} onReady={() => setListo(true)} />
                 </div>
               </div>
               {/* Debajo de la intro, con el resto del texto secundario (data-intro-resto): la leyenda
                   no tiene sentido mientras el globo todavia esta a pantalla completa. */}
-              <div data-intro-resto>
+              {/* El margen negativo recupera el aire que la caja deja bajo el globo (62% de su alto) */}
+              <div data-intro-resto className="flex w-full justify-center lg:-mt-16">
                 <LeyendaGlobo estados={estadosSesion} riesgo={riesgo} locale={locale} />
               </div>
             </div>
@@ -423,7 +358,7 @@ export function HomeHero({
       {/* Pista "desliza para explorar": solo existe durante la intro (data-intro-solo) */}
       <div
         data-intro-solo
-        className="fixed inset-x-0 bottom-6 z-30 flex justify-center"
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center bg-gradient-to-t from-canvas to-transparent pb-6 pt-16"
         style={{ opacity: 'var(--intro-cue, 1)' }}
       >
         <button
@@ -433,7 +368,7 @@ export function HomeHero({
             window.scrollTo({ top: espaciador?.offsetHeight || window.innerHeight, behavior: 'smooth' })
           }}
           className={clsx(
-            'flex flex-col items-center gap-1.5 rounded-full px-4 py-2 font-mono text-micro uppercase tracking-[0.14em] text-ink-muted transition-colors hover:text-accent-cyan',
+            'pointer-events-auto flex flex-col items-center gap-1.5 rounded-full px-4 py-2 font-mono text-micro uppercase tracking-[0.14em] text-ink-muted transition-colors hover:text-accent-cyan',
             listo ? 'hero-fade-up' : 'opacity-0'
           )}
           style={listo ? { animationDelay: '700ms' } : undefined}
